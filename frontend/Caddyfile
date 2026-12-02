@@ -1,4 +1,4 @@
-http://{$DOMAIN} {
+{$DOMAIN} {
     encode gzip
 
     @backend path /health /docs* /openapi.json /redoc* /v1/*
