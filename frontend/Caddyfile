@@ -1,7 +1,10 @@
 http://{$DOMAIN} {
     encode gzip
 
-    @backend path /health /docs* /openapi.json /redoc* /v1/*
+    @api path_regexp api ^/v1/.*$
+    reverse_proxy @api backend:8000
+
+    @backend path /health /docs* /openapi.json /redoc*
     reverse_proxy @backend backend:8000
 
     root * /usr/share/caddy
