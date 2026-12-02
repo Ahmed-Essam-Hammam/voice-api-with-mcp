@@ -6,6 +6,7 @@ API at the real server via env vars); nothing else changes.
 Standalone over HTTP:  python mcp_servers/demo_server.py --transport http
 (default is stdio, which the API spawns itself)
 """
+import os
 import argparse
 import ast
 import operator
