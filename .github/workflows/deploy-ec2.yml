@@ -1,0 +1,86 @@
+name: Deploy to AWS EC2
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-ec2-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Package this commit
+        run: |
+          tar \
+            --exclude='.git' \
+            --exclude='.env' \
+            --exclude='.venv' \
+            --exclude='frontend/node_modules' \
+            --exclude='frontend/dist' \
+            --exclude='**/__pycache__' \
+            -czf /tmp/voice-api-deploy.tar.gz .
+
+      - name: Copy source to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          scp -i ~/.ssh/deploy_key /tmp/voice-api-deploy.tar.gz \
+            "$EC2_USER@$EC2_HOST:/tmp/voice-api-deploy.tar.gz"
+
+      - name: Rebuild and restart services
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" 'bash -s' <<'REMOTE'
+            set -euo pipefail
+            APP_DIR="$HOME/voice-api"
+            mkdir -p "$APP_DIR"
+            tar -xzf /tmp/voice-api-deploy.tar.gz -C "$APP_DIR"
+            rm -f /tmp/voice-api-deploy.tar.gz
+            cd "$APP_DIR"
+
+            test -f .env || {
+              echo "Missing $APP_DIR/.env. Create it once on the EC2 instance before deploying."
+              exit 1
+            }
+
+            docker compose up -d --build --remove-orphans
+
+            echo "Waiting for the application health endpoint..."
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent http://127.0.0.1/health >/dev/null; then
+                echo "Deployment is healthy."
+                docker compose ps
+                exit 0
+              fi
+              sleep 5
+            done
+
+            echo "Health check failed. Recent container logs:"
+            docker compose logs --tail=100
+            exit 1
+          REMOTE
