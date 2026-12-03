@@ -39,10 +39,7 @@ export default function App() {
   }
 
   function setStep(label: string) {
-    setSteps(old => {
-      const done = old.map(s => ({ ...s, state: 'done' as const }))
-      return [...done, { label, state: 'active' }]
-    })
+    setSteps([{ label, state: 'active' }])
   }
   function finishSteps() { setSteps(old => old.map(s => ({ ...s, state: 'done' }))) }
 
